@@ -1,0 +1,137 @@
+name: CI/CD
+
+# Every push and pull request is type-checked, tested and built.
+# A push to main is then deployed to the VPS, once deployment is switched on
+# (repository variable DEPLOY_ENABLED=true, see DEPLOY.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 22
+
+jobs:
+  server:
+    name: API (typecheck, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    env:
+      # Dummy values so the env schema validates. Nothing listens on this Mongo
+      # port, so the HTTP integration suite skips itself and the unit tests run.
+      NODE_ENV: test
+      MONGO_URI: mongodb://127.0.0.1:27018/rms_ci
+      JWT_ACCESS_SECRET: ci-only-access-secret-0000000000000000
+      JWT_REFRESH_SECRET: ci-only-refresh-secret-000000000000000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Package API
+        run: tar -czf ../api.tar.gz dist package.json package-lock.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api
+          path: api.tar.gz
+          retention-days: 7
+
+  web:
+    name: Web (typecheck, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      # Both are fixed at build time. Nginx serves the API and Socket.IO on the
+      # same domain as the web app, so the browser uses the public URL.
+      API_URL: http://127.0.0.1:5100
+      NEXT_PUBLIC_SOCKET_URL: ${{ vars.APP_URL || 'http://localhost:5100' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Package web (standalone)
+        run: |
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public
+          tar -czf ../web.tar.gz -C .next/standalone .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: web.tar.gz
+          retention-days: 7
+
+  deploy:
+    name: Deploy to VPS
+    needs: [server, web]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Configure SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Upload release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "$VPS_PORT" \
+            artifacts/api.tar.gz artifacts/web.tar.gz deploy/ecosystem.config.js \
+            "$VPS_USER@$VPS_HOST:/var/www/rms/incoming/"
+
+      - name: Activate release
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" 'bash -s' < deploy/remote-deploy.sh
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
