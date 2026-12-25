@@ -1,0 +1,144 @@
+/* Cascade order: Astryx reset lowest, Tailwind preflight, Astryx base + theme, app utilities last. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* next-themes puts .dark on <html>; Astryx tokens switch through light-dark() and color-scheme. */
+:where(html:not(.dark)) { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+/*
+ * App aliases. Every colour comes from the Saffron Astryx theme (src/themes/saffron), so legacy
+ * utilities (bg-card, text-muted-foreground, …) and Astryx components share one palette in both modes.
+ * <html data-astryx-theme="saffron"> makes the tokens available everywhere, including portals.
+ */
+:root {
+  --background: var(--color-background-body);
+  --foreground: var(--color-text-primary);
+  --card: var(--color-background-surface);
+  --card-foreground: var(--color-text-primary);
+  --popover: var(--color-background-popover);
+  --muted: var(--color-background-muted);
+  --muted-foreground: var(--color-text-secondary);
+  --border: var(--color-border);
+  --input: var(--color-border-control);
+  --primary: var(--color-accent);
+  --primary-foreground: var(--color-on-accent);
+  --secondary: var(--color-background-muted);
+  --secondary-foreground: var(--color-text-primary);
+  --accent: var(--color-accent-muted);
+  --accent-foreground: var(--color-text-accent);
+  --ring: var(--color-accent);
+  --success: var(--color-success);
+  --warning: var(--color-warning);
+  --danger: var(--color-error);
+  --info: var(--color-info);
+  --sidebar: var(--color-background-body);
+  --sidebar-foreground: var(--color-text-primary);
+  --sidebar-muted: var(--color-text-secondary);
+  --sidebar-active: var(--color-background-muted);
+  --chart-1: var(--color-accent);
+  --chart-2: var(--color-data-categorical-teal);
+  --chart-3: var(--color-data-categorical-green);
+  --chart-4: var(--color-data-categorical-orange);
+  --chart-5: var(--color-data-categorical-purple);
+  --radius: var(--radius-element, 0.6rem);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-ring: var(--ring);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sidebar-active: var(--sidebar-active);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+
+@layer base {
+  * { border-color: var(--border); }
+  html { -webkit-font-smoothing: antialiased; }
+  body { background: var(--color-background-body); color: var(--foreground); font-feature-settings: 'cv11', 'ss01'; }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+  /* Thin, unobtrusive scrollbars */
+  * { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+}
+
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 oklch(0.58 0.2 25 / 0.5); } 100% { box-shadow: 0 0 0 8px oklch(0.58 0.2 25 / 0); } }
+.animate-pulse-ring { animation: pulse-ring 1.6s ease-out infinite; }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0 auto auto 0; }
+  @page { margin: 6mm; }
+}
+
+/* ---------- Sign-in screens ---------- */
+@keyframes auth-zoom { from { transform: scale(1.02); } to { transform: scale(1.14); } }
+@keyframes auth-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes auth-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes auth-card-in { 0% { opacity: 0; transform: translateX(24px) scale(.96); } 12%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateX(-12px) scale(.98); } }
+@keyframes auth-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes auth-blob { 0%, 100% { transform: translate(0, 0) scale(1); } 33% { transform: translate(40px, -30px) scale(1.1); } 66% { transform: translate(-30px, 20px) scale(.95); } }
+
+.auth-slide { position: absolute; inset: 0; opacity: 0; transition: opacity 1.4s ease; }
+.auth-slide[data-active="true"] { opacity: 1; }
+.auth-slide img { animation: auth-zoom 9s ease-out both; }
+.auth-slide[data-active="false"] img { animation: none; }
+.auth-rise { animation: auth-rise .7s cubic-bezier(.2, .8, .2, 1) both; }
+.auth-float { animation: auth-float 6s ease-in-out infinite; }
+.auth-live { animation: auth-card-in 4.5s ease both; }
+.auth-progress { transform-origin: left; animation: auth-progress linear both; }
+.auth-blob { animation: auth-blob 18s ease-in-out infinite; }
+.auth-glass { background: rgb(20 16 14 / .55); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3); border: 1px solid rgb(255 255 255 / .12); }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-slide, .auth-slide img, .auth-rise, .auth-float, .auth-live, .auth-progress, .auth-blob { animation: none !important; transition: none !important; }
+}
+
+/* Roomier fields on the sign-in screens (Astryx lg is 36px; these are a touch larger for a calm, touch-friendly form). */
+@layer utilities {
+  .auth-form .astryx-text-input { min-height: 46px; padding-inline: 14px; }
+  .auth-form .astryx-text-input input { font-size: 16px; }
+  .auth-form .astryx-text-input input::placeholder { font-size: 15px; }
+  .auth-form .astryx-field label { font-size: 15px; }
+  .auth-form [data-astryx-field-frame] + button, .auth-form .astryx-input-group button[aria-label$="password"] { min-height: 46px; min-width: 46px; }
+  .auth-form button[type="submit"] { min-height: 46px; font-size: 16px; }
+}
+
+/* Larger, easier-to-scan side navigation: 15px labels and 20px icons (also in the collapsed icon rail). */
+@layer utilities {
+  .astryx-side-nav .astryx-side-nav-item { min-height: 40px; font-size: 15px; }
+  .astryx-side-nav .astryx-side-nav-item svg { width: 20px; height: 20px; }
+  .astryx-side-nav .astryx-side-nav-section { font-size: 15px; }
+}

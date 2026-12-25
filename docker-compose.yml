@@ -1,0 +1,59 @@
+# Local infrastructure for the RMS. MongoDB runs as a single-node replica set
+# because inventory and billing operations rely on multi-document transactions.
+services:
+  mongo:
+    image: mongo:7
+    container_name: rms-mongo
+    command: ["--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - rms_mongo:/data/db
+    healthcheck:
+      test: >
+        mongosh --quiet --eval "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'localhost:27017'}]}).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 5s
+
+  redis:
+    image: redis:7-alpine
+    container_name: rms-redis
+    ports:
+      - "127.0.0.1:6396:6379"
+
+  # Full stack in containers: `docker compose --profile app up -d --build`
+  api:
+    profiles: ["app"]
+    build: ./server
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      NODE_ENV: production
+      PORT: 5100
+      MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/rms?replicaSet=rs0&directConnection=true}
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-compose-access-secret-change-me-0001}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local-compose-refresh-secret-change-me-0002}
+      CLIENT_URL: http://localhost:3100
+    ports:
+      - "127.0.0.1:5100:5100"
+    volumes:
+      - rms_uploads:/app/uploads
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ./web
+      args:
+        API_URL: http://api:5100
+        NEXT_PUBLIC_SOCKET_URL: http://localhost:5100
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:3100:3100"
+
+volumes:
+  rms_mongo:
+  rms_uploads:
